@@ -307,6 +307,7 @@ class StreamingTranscriptionService {
     private func createProvider(
         for model: any TranscriptionModel, vocabulary: RecordingVocabulary
     ) -> StreamingTranscriptionProvider {
+        #if canImport(FluidAudio)
         if model.provider == .fluidAudio {
             if FluidAudioModelManager.isNemotronModel(named: model.name) {
                 return FluidAudioNemotronStreamingProvider()
@@ -326,6 +327,7 @@ class StreamingTranscriptionService {
             }
             return FluidAudioStreamingProvider(fluidAudioService: fluidAudioService)
         }
+        #endif
         guard let cloudProvider = CloudProviderRegistry.provider(for: model.provider),
             let streamingProvider = cloudProvider.makeStreamingProvider(vocabulary: vocabulary)
         else {
