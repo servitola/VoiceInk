@@ -125,6 +125,8 @@ class TranscriptionPipeline {
             let vocabulary = vocabularyPreparation.finish()
             let modelOutput = text
             text = TranscriptionOutputFilter.filter(text, language: transcriptionConfiguration.language)
+            text = TranscriptionOutputFilter.removeWakeWord(from: text)
+            logger.notice("📝 After wake word removal: \(text, privacy: .public)")
             let transcriptionDuration = Date().timeIntervalSince(transcriptionStart)
 
             if shouldCancel() {
