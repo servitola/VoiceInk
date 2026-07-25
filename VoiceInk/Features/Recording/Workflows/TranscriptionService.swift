@@ -1,17 +1,47 @@
 import Foundation
 
 struct TranscriptionRequestContext {
+    /// Every language the user selected. Backends that can honour more than one (Whisper,
+    /// Parakeet v3) read this; the rest use `language`.
+    let languages: [String]
+    /// The selection reduced to the single value single-locale backends accept. Resolved by
+    /// `ModeRuntimeResolver` via `TranscriptionLanguageSupport.singleLanguage(from:for:)`.
     let language: String?
     let prompt: String?
     var vocabulary: RecordingVocabulary? = nil
     /// The mode's Zoom Polishing choice. Read by the Zoom Scribe batch and streaming paths only.
     var zoomTextPolishingEnabled: Bool = false
 
-    static var currentDefaults: TranscriptionRequestContext {
-        let language = UserDefaults.standard.string(forKey: "SelectedLanguage") ?? "auto"
-        return TranscriptionRequestContext(
+    init(
+        languages: [String], language: String?, prompt: String?, vocabulary: RecordingVocabulary? = nil,
+        zoomTextPolishingEnabled: Bool = false
+    ) {
+        self.languages = languages
+        self.language = language
+        self.prompt = prompt
+        self.vocabulary = vocabulary
+        self.zoomTextPolishingEnabled = zoomTextPolishingEnabled
+    }
+
+    init(
+        language: String?, prompt: String?, vocabulary: RecordingVocabulary? = nil,
+        zoomTextPolishingEnabled: Bool = false
+    ) {
+        self.init(
+            languages: language.map { [$0] } ?? [],
             language: language,
-            prompt: WhisperPrompt.resolvedPrompt(for: language)
+            prompt: prompt,
+            vocabulary: vocabulary,
+            zoomTextPolishingEnabled: zoomTextPolishingEnabled
+        )
+    }
+
+    static var currentDefaults: TranscriptionRequestContext {
+        let languages = UserDefaults.standard.selectedLanguages
+        return TranscriptionRequestContext(
+            languages: languages,
+            language: languages.count == 1 ? languages[0] : "auto",
+            prompt: WhisperPrompt.combinedPrompt(for: languages)
         )
     }
 
@@ -24,8 +54,12 @@ struct TranscriptionRequestContext {
     func scoped(to model: any TranscriptionModel) -> TranscriptionRequestContext {
         guard model.provider == .whisper else {
             return TranscriptionRequestContext(
-                language: language, prompt: nil, vocabulary: vocabulary,
-                zoomTextPolishingEnabled: zoomTextPolishingEnabled)
+                languages: languages,
+                language: language,
+                prompt: nil,
+                vocabulary: vocabulary,
+                zoomTextPolishingEnabled: zoomTextPolishingEnabled
+            )
         }
 
         return self

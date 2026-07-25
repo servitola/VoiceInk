@@ -242,30 +242,35 @@ struct ModeCatalogRow: View {
     }
 
     private var languageName: String? {
-        guard let languageCode = config.selectedLanguage else { return nil }
-        var code = languageCode
-        var resolvedModel: (any TranscriptionModel)?
-        if let modelName = config.selectedTranscriptionModelName,
-            let model = TranscriptionModelRegistry.model(
+        guard !config.selectedLanguages.isEmpty else { return nil }
+
+        let model = config.selectedTranscriptionModelName.flatMap { modelName in
+            TranscriptionModelRegistry.model(
                 forSelectionKey: modelName,
                 in: transcriptionModelManager.allAvailableModels
             )
-        {
-            resolvedModel = model
-            code = TranscriptionLanguageSupport.validLanguageOrFallback(
-                languageCode, for: model, realtimeEnabled: config.isRealtimeTranscriptionEnabled)
         }
+        // Show what will actually be used: languages the model can't honour fall back.
+        let languageCodes =
+            model.map {
+                TranscriptionLanguageSupport.validLanguagesOrFallback(
+                    config.selectedLanguages, for: $0, realtimeEnabled: config.isRealtimeTranscriptionEnabled)
+            } ?? config.selectedLanguages
+        let languageNames =
+            model.map {
+                TranscriptionLanguageSupport.languages(
+                    for: $0, realtimeEnabled: config.isRealtimeTranscriptionEnabled)
+            } ?? [:]
 
         // Auto is the default, so hide it.
-        if code == "auto" { return nil }
-        if code == "en" { return String(localized: "English") }
-        if let model = resolvedModel,
-            let name = TranscriptionLanguageSupport.languages(
-                for: model, realtimeEnabled: config.isRealtimeTranscriptionEnabled)[code]
-        {
-            return name
-        }
-        return code.uppercased()
+        let names =
+            languageCodes
+            .filter { $0 != "auto" }
+            .map { code in
+                if code == "en" { return String(localized: "English") }
+                return languageNames[code] ?? code.uppercased()
+            }
+        return names.isEmpty ? nil : names.joined(separator: ", ")
     }
 
     private var triggers: some View {
