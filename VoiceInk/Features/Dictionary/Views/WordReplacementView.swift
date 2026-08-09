@@ -1,6 +1,17 @@
 import SwiftData
 import SwiftUI
 
+/// The single entry point the list sorts through, so it happens once per body
+/// pass instead of once per rendered row. The ordering itself lives in
+/// `DictionarySortService` — the vocabulary list uses the same rules.
+enum WordReplacementSorting {
+    static func sorted(_ items: [WordReplacement], by mode: WordReplacementSortMode)
+        -> [WordReplacement]
+    {
+        DictionarySortService.shared.sortWordReplacements(items, by: mode)
+    }
+}
+
 struct WordReplacementView: View {
     @Query private var wordReplacements: [WordReplacement]
     @Environment(\.modelContext) private var modelContext
@@ -8,8 +19,6 @@ struct WordReplacementView: View {
     @State private var showAlert = false
     @State private var alertMessage = ""
     @State private var sortMode: WordReplacementSortMode = .originalAsc
-    @State private var originalWord = ""
-    @State private var replacementWord = ""
     @State private var showInfoPopover = false
 
     init(onEdit: @escaping (WordReplacement) -> Void) {
@@ -17,46 +26,15 @@ struct WordReplacementView: View {
         _sortMode = State(initialValue: DictionarySortService.shared.savedWordReplacementMode())
     }
 
-    private var sortedReplacements: [WordReplacement] {
-        DictionarySortService.shared.sortWordReplacements(wordReplacements, by: sortMode)
-    }
-
-    private var trimmedOriginal: String {
-        originalWord.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private var trimmedReplacement: String {
-        replacementWord.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private var canAdd: Bool {
-        !trimmedOriginal.isEmpty && !trimmedReplacement.isEmpty
-            && !WordReplacementVariants.parse(trimmedOriginal).isEmpty
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             listHeader
 
             VStack(spacing: 0) {
-                DictionaryComposerRow(canAdd: canAdd, addHelp: "Add word replacement", onAdd: addReplacement) {
-                    TextField("", text: $originalWord, prompt: Text("Original text (use commas for multiple)"))
-                        .textFieldStyle(.plain)
-                        .font(.body)
-                        .onSubmit { addReplacement() }
-                        .labelsHidden()
-
-                    Image(systemName: "arrow.right")
-                        .foregroundStyle(AppTheme.Text.muted)
-                        .font(.caption.weight(.semibold))
-                        .frame(width: 10)
-
-                    TextField("", text: $replacementWord, prompt: Text("Replacement text"))
-                        .textFieldStyle(.plain)
-                        .font(.body)
-                        .onSubmit { addReplacement() }
-                        .labelsHidden()
-                }
+                // The text fields live in their own view so a keystroke there cannot
+                // invalidate this one. Re-sorting every row on every character is
+                // what made typing here unusable.
+                WordReplacementComposer()
 
                 Divider()
                     .opacity(0.6)
@@ -64,7 +42,12 @@ struct WordReplacementView: View {
                 if wordReplacements.isEmpty {
                     DictionaryEmptyState(kind: .replacements)
                 } else {
-                    replacementRows
+                    WordReplacementList(
+                        rows: WordReplacementSorting.sorted(wordReplacements, by: sortMode),
+                        onDelete: removeReplacement,
+                        onEdit: onEdit,
+                        onRemoveSource: removeSource
+                    )
                 }
             }
             .appGroupedCard()
@@ -74,29 +57,6 @@ struct WordReplacementView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(alertMessage)
-        }
-    }
-
-    private var replacementRows: some View {
-        LazyVStack(spacing: 0) {
-            ForEach(Array(sortedReplacements.enumerated()), id: \.element.persistentModelID) {
-                index, replacement in
-                ReplacementRow(
-                    original: replacement.originalText,
-                    replacement: replacement.replacementText,
-                    onDelete: { removeReplacement(replacement) },
-                    onEdit: { onEdit(replacement) },
-                    onRemoveSource: { source in
-                        removeSource(source, from: replacement)
-                    }
-                )
-                .overlay(alignment: .top) {
-                    if index > 0 {
-                        Divider()
-                            .opacity(0.6)
-                    }
-                }
-            }
         }
     }
 
@@ -132,22 +92,6 @@ struct WordReplacementView: View {
         )
     }
 
-    private func addReplacement() {
-        let original = trimmedOriginal
-        let replacement = trimmedReplacement
-        guard !original.isEmpty, !replacement.isEmpty,
-            !WordReplacementVariants.parse(original).isEmpty else { return }
-        if let error = DictionaryService.addWordReplacement(
-            original: original, replacement: replacement, existing: Array(wordReplacements), context: modelContext)
-        {
-            alertMessage = error
-            showAlert = true
-            return
-        }
-        originalWord = ""
-        replacementWord = ""
-    }
-
     private func removeReplacement(_ replacement: WordReplacement) {
         if let error = DictionaryService.removeWordReplacement(replacement, context: modelContext) {
             alertMessage = error
@@ -169,6 +113,107 @@ struct WordReplacementView: View {
             return
         }
         NotificationCenter.default.post(name: .wordReplacementsDidChange, object: nil)
+    }
+}
+
+/// The already-sorted rows. It takes the array its parent sorted once per body
+/// pass, so no row ever triggers a sort of its own.
+struct WordReplacementList: View {
+    let rows: [WordReplacement]
+    let onDelete: (WordReplacement) -> Void
+    let onEdit: (WordReplacement) -> Void
+    let onRemoveSource: (String, WordReplacement) -> Void
+
+    var body: some View {
+        let firstID = rows.first?.persistentModelID
+
+        LazyVStack(spacing: 0) {
+            ForEach(rows, id: \.persistentModelID) { replacement in
+                ReplacementRow(
+                    original: replacement.originalText,
+                    replacement: replacement.replacementText,
+                    onDelete: { onDelete(replacement) },
+                    onEdit: { onEdit(replacement) },
+                    onRemoveSource: { source in
+                        onRemoveSource(source, replacement)
+                    }
+                )
+                .overlay(alignment: .top) {
+                    if replacement.persistentModelID != firstID {
+                        Divider()
+                            .opacity(0.6)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The add-replacement fields. Their `@State` lives here rather than in
+/// `WordReplacementView`, so typing never re-renders the list.
+private struct WordReplacementComposer: View {
+    @Environment(\.modelContext) private var modelContext
+    @State private var originalWord = ""
+    @State private var replacementWord = ""
+    @State private var showAlert = false
+    @State private var alertMessage = ""
+
+    private var trimmedOriginal: String {
+        originalWord.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var trimmedReplacement: String {
+        replacementWord.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var canAdd: Bool {
+        !trimmedOriginal.isEmpty && !trimmedReplacement.isEmpty
+            && !WordReplacementVariants.parse(trimmedOriginal).isEmpty
+    }
+
+    var body: some View {
+        DictionaryComposerRow(canAdd: canAdd, addHelp: "Add word replacement", onAdd: addReplacement) {
+            TextField("", text: $originalWord, prompt: Text("Original text (use commas for multiple)"))
+                .textFieldStyle(.plain)
+                .font(.body)
+                .onSubmit { addReplacement() }
+                .labelsHidden()
+
+            Image(systemName: "arrow.right")
+                .foregroundStyle(AppTheme.Text.muted)
+                .font(.caption.weight(.semibold))
+                .frame(width: 10)
+
+            TextField("", text: $replacementWord, prompt: Text("Replacement text"))
+                .textFieldStyle(.plain)
+                .font(.body)
+                .onSubmit { addReplacement() }
+                .labelsHidden()
+        }
+        .alert("Word Replacement", isPresented: $showAlert) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(alertMessage)
+        }
+    }
+
+    private func addReplacement() {
+        let original = trimmedOriginal
+        let replacement = trimmedReplacement
+        guard !original.isEmpty, !replacement.isEmpty,
+            !WordReplacementVariants.parse(original).isEmpty else { return }
+        // The composer holds no `@Query`, so the duplicate check reads the store
+        // directly rather than keeping the text fields subscribed to it.
+        let existing = (try? modelContext.fetch(FetchDescriptor<WordReplacement>())) ?? []
+        if let error = DictionaryService.addWordReplacement(
+            original: original, replacement: replacement, existing: existing, context: modelContext)
+        {
+            alertMessage = error
+            showAlert = true
+            return
+        }
+        originalWord = ""
+        replacementWord = ""
     }
 }
 
