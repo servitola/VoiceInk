@@ -55,12 +55,26 @@ struct WakeWordSettingsView: View {
         .padding(.vertical, 40)
     }
 
+    // Upstream deleted the shared `CompactHeroSection` (2e655611) once its own
+    // last caller went; this fork-only screen keeps the same layout inline.
     private var heroSection: some View {
-        CompactHeroSection(
-            icon: "waveform.badge.mic",
-            title: "Wake Word Detection",
-            description: "Activate recording with a voice command"
-        )
+        VStack(spacing: 16) {
+            Image(systemName: "waveform.badge.mic")
+                .font(.system(size: 28))
+                .foregroundStyle(AppTheme.Status.infoStrong)
+                .symbolRenderingMode(.hierarchical)
+
+            VStack(spacing: 6) {
+                Text("Wake Word Detection")
+                    .font(.system(size: 22, weight: .bold))
+                Text("Activate recording with a voice command")
+                    .font(.system(size: 14))
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+        }
+        .padding(.vertical, 20)
+        .frame(maxWidth: .infinity)
     }
 
     private var enableSection: some View {

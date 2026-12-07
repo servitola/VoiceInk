@@ -39,7 +39,7 @@ struct AboutView: View {
         }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(AppMaterialCardBackground(cornerRadius: 14))
+        .background(AppCardBackground(cornerRadius: 14))
     }
 
     private var resources: some View {
@@ -92,7 +92,7 @@ struct AboutView: View {
         }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(AppMaterialCardBackground(cornerRadius: 14))
+        .background(AppCardBackground(cornerRadius: 14))
     }
 }
 

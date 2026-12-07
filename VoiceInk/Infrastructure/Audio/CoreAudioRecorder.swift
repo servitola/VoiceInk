@@ -190,7 +190,6 @@ final class CoreAudioRecorder: @unchecked Sendable {
         try prepare(deviceID: deviceID)
 
         do {
-            recordingURL = nil
             resetAudioProcessingState()
             try startAudioUnit()
         } catch {
